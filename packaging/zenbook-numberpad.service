@@ -1,0 +1,14 @@
+[Unit]
+Description=ASUS Zenbook UX3405CA NumberPad
+PartOf=graphical-session.target
+StartLimitIntervalSec=30
+StartLimitBurst=4
+
+[Service]
+ExecStart=/usr/local/bin/zenbook-numberpad
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

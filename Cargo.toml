@@ -1,0 +1,11 @@
+[package]
+name = "zenbook-numberpad"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-2.0-only"
+
+[dependencies]
+evdev = "0.13.2"
+libc = "0.2"
+signal-hook = "0.3"
