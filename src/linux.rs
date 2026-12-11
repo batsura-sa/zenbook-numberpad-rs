@@ -5,7 +5,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use evdev::raw_stream::RawDevice;
 use evdev::uinput::VirtualDevice;
@@ -109,6 +109,37 @@ fn path_error(path: &Path, error: io::Error) -> io::Error {
 pub struct Backlight {
     hid: File,
     lit: bool,
+    fade: Option<FadeIn>,
+}
+
+const FADE_DURATION: Duration = Duration::from_millis(420);
+
+#[derive(Clone, Copy)]
+struct FadeIn {
+    started: Instant,
+    step: Duration,
+    target: u8,
+    displayed: u8,
+}
+
+impl FadeIn {
+    fn new(started: Instant, target: u8) -> Option<Self> {
+        (target > 1).then(|| Self {
+            started,
+            step: FADE_DURATION / u32::from(target - 1),
+            target,
+            displayed: 1,
+        })
+    }
+
+    fn remaining(&self, now: Instant) -> Duration {
+        (self.started + self.step * u32::from(self.displayed)).saturating_duration_since(now)
+    }
+
+    fn level_at(&self, now: Instant) -> u8 {
+        let steps = now.saturating_duration_since(self.started).as_nanos() / self.step.as_nanos();
+        1 + steps.min(u128::from(self.target - 1)) as u8
+    }
 }
 
 impl Backlight {
@@ -118,7 +149,11 @@ impl Backlight {
             .write(true)
             .open(path)
             .map_err(|error| path_error(path, error))?;
-        Ok(Self { hid, lit: false })
+        Ok(Self {
+            hid,
+            lit: false,
+            fade: None,
+        })
     }
 
     pub fn lock(&self) -> io::Result<()> {
@@ -130,6 +165,7 @@ impl Backlight {
     }
 
     pub fn set(&mut self, level: u8) -> io::Result<()> {
+        self.fade = None;
         if level == 0 {
             self.report(0)?;
             self.lit = false;
@@ -137,6 +173,29 @@ impl Backlight {
             self.lit = true;
             self.report(0x01)?;
             self.report(0x40 + level)?;
+        }
+        Ok(())
+    }
+
+    pub fn fade_in(&mut self, target: u8) -> io::Result<()> {
+        self.set(1)?;
+        self.fade = FadeIn::new(Instant::now(), target);
+        Ok(())
+    }
+
+    pub fn fade_remaining(&self, now: Instant) -> Option<Duration> {
+        self.fade.as_ref().map(|fade| fade.remaining(now))
+    }
+
+    pub fn advance_fade(&mut self, now: Instant) -> io::Result<()> {
+        let Some(mut fade) = self.fade else {
+            return Ok(());
+        };
+        let level = fade.level_at(now);
+        if level != fade.displayed {
+            self.report(0x40 + level)?;
+            fade.displayed = level;
+            self.fade = (level < fade.target).then_some(fade);
         }
         Ok(())
     }
@@ -375,4 +434,27 @@ fn abs_event(axis: Axis, value: i32) -> InputEvent {
 
 pub fn key_event(key: Key, down: bool) -> InputEvent {
     InputEvent::new(EventType::KEY.0, key.0, i32::from(down))
+}
+
+#[cfg(test)]
+mod fade_tests {
+    use super::*;
+
+    #[test]
+    fn fades_to_each_selected_brightness_in_the_same_time() {
+        let now = Instant::now();
+        for target in [3, 8] {
+            let fade = FadeIn::new(now, target).unwrap();
+            assert_eq!(fade.level_at(now), 1);
+            assert_eq!(fade.remaining(now), fade.step);
+            for level in 2..=target {
+                let at = now + fade.step * u32::from(level - 1);
+                assert_eq!(fade.level_at(at - Duration::from_millis(1)), level - 1);
+                assert_eq!(fade.level_at(at), level);
+            }
+            assert_eq!(fade.level_at(now + FADE_DURATION), target);
+            assert_eq!(fade.level_at(now + Duration::from_secs(2)), target);
+        }
+        assert!(FadeIn::new(now, 1).is_none());
+    }
 }

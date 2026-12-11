@@ -58,7 +58,15 @@ impl Driver {
 
     fn run(&mut self, stop: &AtomicBool) -> io::Result<()> {
         while !stop.load(Ordering::Relaxed) {
-            match poll_source(&self.source, self.gestures.hold_remaining(Instant::now())) {
+            let now = Instant::now();
+            let timeout = [
+                self.gestures.hold_remaining(now),
+                self.led.fade_remaining(now),
+            ]
+            .into_iter()
+            .flatten()
+            .min();
+            match poll_source(&self.source, timeout) {
                 Ok(true) => self.read_events()?,
                 Ok(false) => (),
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,
@@ -67,6 +75,7 @@ impl Driver {
             let decision = self.gestures.tick(Instant::now());
             self.act(decision)?;
             self.sync_grab()?;
+            self.led.advance_fade(Instant::now())?;
         }
         Ok(())
     }
@@ -121,11 +130,11 @@ impl Driver {
         match decision {
             Decision::Use(Zone::Toggle) => {
                 self.enabled = !self.enabled;
-                self.led.set(if self.enabled {
-                    LEVELS[self.brightness]
+                if self.enabled {
+                    self.led.fade_in(LEVELS[self.brightness])?;
                 } else {
-                    0
-                })?;
+                    self.led.set(0)?;
+                }
                 println!("NumberPad {}", if self.enabled { "on" } else { "off" });
             }
             Decision::Use(Zone::Brightness) => {
