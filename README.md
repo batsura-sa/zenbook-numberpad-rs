@@ -4,13 +4,16 @@
 
 ## Установка
 
-Распакуй архив и из его каталога запусти в обычном терминале GNOME:
+Скачай архив `zenbook-numberpad-<версия>-linux-x86_64.tar.gz` и его файл `.sha256` со страницы [Releases](https://github.com/batsura-vs/zenbook-numberpad-rs/releases). В каталоге загрузок проверь контрольную сумму, распакуй архив и из его каталога запусти в обычном терминале GNOME:
 
 ```bash
+sha256sum --check zenbook-numberpad-<версия>-linux-x86_64.tar.gz.sha256
+tar -xzf zenbook-numberpad-<версия>-linux-x86_64.tar.gz
+cd zenbook-numberpad-<версия>-linux-x86_64
 ./packaging/install.sh
 ```
 
-Скрипт установит готовый бинарник для Fedora x86-64, правило udev и пользовательскую службу systemd. Пароль администратора нужен для установки файлов. Сама служба работает от пользователя и запускается при входе в графический сеанс.
+Скрипт установит готовый статический бинарник для Linux x86-64, правило udev и пользовательскую службу systemd. Пароль администратора нужен для установки файлов. Сама служба работает от пользователя и запускается при входе в графический сеанс.
 
 ## Использование
 
@@ -40,6 +43,26 @@ cargo build --release --locked
 ```
 
 Для удаления после остановки службы удали `/usr/local/bin/zenbook-numberpad`, `/etc/systemd/user/zenbook-numberpad.service` и `/etc/udev/rules.d/70-zenbook-numberpad.rules` через `sudo`. Перезагрузка уберёт выданные udev разрешения.
+
+## Релиз
+
+Сборкой и публикацией занимается GitHub Actions (`.github/workflows/ci.yml`). Каждый push в `main`, pull request и тег `v*` проходят `cargo fmt`, `clippy` и тесты, после чего собирают архив, который можно скачать со страницы запуска.
+
+Для релиза подними версию в `Cargo.toml` и обнови её в `Cargo.lock` (любая команда `cargo` без `--locked` сделает это сама). Закоммить изменения и отправь тег, равный `v` плюс версия из `Cargo.toml`:
+
+```bash
+git tag v0.1.2
+git push origin v0.1.2
+```
+
+Пайплайн соберёт статический бинарник для Linux x86-64, упакует его вместе с `packaging/`, `README.md` и `LICENSE` в `zenbook-numberpad-<версия>-linux-x86_64.tar.gz`, добавит файл `.sha256` и опубликует оба файла в Releases.
+
+Тот же архив без публикации собирается локально:
+
+```bash
+rustup target add x86_64-unknown-linux-musl
+./packaging/dist.sh
+```
 
 ## Источники и лицензия
 

@@ -226,7 +226,13 @@ impl Backlight {
         // ASUS NumberPad vendor feature report 0x0d. Use HIDIOCSFEATURE(5) through
         // the bound kernel driver. The i2c-hid driver owns the bus transaction.
         let mut bytes = [0x0d_u8, 0x14, 0x03, value, 0xad];
-        let result = unsafe { libc::ioctl(self.hid.as_raw_fd(), 0xc0054806, bytes.as_mut_ptr()) };
+        let result = unsafe {
+            libc::ioctl(
+                self.hid.as_raw_fd(),
+                0xc0054806_u32 as _,
+                bytes.as_mut_ptr(),
+            )
+        };
         if result < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -298,7 +304,7 @@ fn slot_values(source: &RawDevice, axis: Axis, count: usize) -> io::Result<Vec<i
     data[0] = i32::from(axis.0);
     // EVIOCGMTSLOTS: code followed by one i32 for every supported slot.
     let request = 0x8000450a | ((std::mem::size_of_val(data.as_slice()) as libc::c_ulong) << 16);
-    if unsafe { libc::ioctl(source.as_raw_fd(), request, data.as_mut_ptr()) } < 0 {
+    if unsafe { libc::ioctl(source.as_raw_fd(), request as _, data.as_mut_ptr()) } < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(data.split_off(1))
